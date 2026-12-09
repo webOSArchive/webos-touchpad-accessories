@@ -1,34 +1,60 @@
 #!/bin/sh
-# prerm -- fully revert what postinst did. Restores every backup; the shim never
-# modifies a shipped binary on disk, so after removal + reboot the device is
-# bit-for-bit stock Bluetooth. (A reboot is needed to unload the running shim.)
+# prerm -- revert what postinst did, back to whatever was there before it:
+# stock Bluetooth on a device that had no shim, or the image's built-in shim on a
+# webOS CE image that bakes it in. Safe to run twice (WOSQI does). A reboot is
+# needed to unload the running shim (PostRemoveFlags: RestartDevice).
+PID="org.webosarchive.btgamepad"
+cd / || exit 0
 mount -o remount,rw / 2>/dev/null || true
+STATE=/var/palm/$PID
+IMGLIB=$STATE/libpmbtgamepad.so.image
 
-# restore the stock Bluetooth upstart job
+# restore the Bluetooth upstart job as it was before install
 [ -f /etc/bluetooth.upstart.btshim-orig ] && mv -f /etc/bluetooth.upstart.btshim-orig /etc/event.d/bluetooth
 
-# remove the shim + udev rule
-rm -f /usr/lib/libpmbtgamepad.so
-rm -f /etc/udev/rules.d/99-bt-gamepad.rules
-/sbin/udevcontrol reload_rules 2>/dev/null || true
-
-# drop any live 1.1.0 bind mount before touching the jail config -- while one is
-# mounted, deleting the jail directory deletes the host's real input nodes
-grep " /var/palm/jail/[^ ]*/dev/input " /proc/mounts 2>/dev/null | cut -d' ' -f2 | while read -r M; do
-    umount "$M" 2>/dev/null
-done
-
-# restore the PDK jail config
-if [ -f /etc/jail_pdk.conf.btshim-orig ]; then
-    mv -f /etc/jail_pdk.conf.btshim-orig /etc/jail_pdk.conf
+# Does the restored job still preload the shim? Then it belongs to the image:
+# keep the lib, udev rule and jail config, and only swap back the image's lib.
+if grep -q libpmbtgamepad /etc/event.d/bluetooth 2>/dev/null; then
+    if [ -f "$IMGLIB" ]; then
+        # Put the image's copy back only if the live lib is still ours. If an OTA
+        # has since replaced it, the OTA's copy is newer: leave it.
+        OURS=""
+        for R in "$IPKG_OFFLINE_ROOT" /media/cryptofs/apps /var ""; do
+            [ -f "$R/usr/palm/applications/$PID/files/libpmbtgamepad.so" ] && { OURS="$R/usr/palm/applications/$PID/files/libpmbtgamepad.so"; break; }
+        done
+        if [ -z "$OURS" ] || cmp -s "$OURS" /usr/lib/libpmbtgamepad.so; then
+            cp -f "$IMGLIB" /usr/lib/.libpmbtgamepad.so.new && chmod 644 /usr/lib/.libpmbtgamepad.so.new && \
+                mv -f /usr/lib/.libpmbtgamepad.so.new /usr/lib/libpmbtgamepad.so && \
+                echo "btgamepad: restored the image's built-in shim"
+        fi
+    fi
+    echo "btgamepad: built-in shim stays active (part of this webOS image)"
 else
-    # no backup: strip everything either 1.1.x version could have added
-    sed -i -e '/^# >>> btgamepad begin/,/^# <<< btgamepad end/d' \
-           -e '/^mkdir \/dev\/input$/d' \
-           -e '/^mount ro \/dev\/input$/d' /etc/jail_pdk.conf
-fi
+    # stock job: remove the shim + udev rule
+    rm -f /usr/lib/libpmbtgamepad.so
+    rm -f /etc/udev/rules.d/99-bt-gamepad.rules
+    /sbin/udevcontrol reload_rules 2>/dev/null || true
 
-# restore the Bluetooth settings app (model + assistant)
+    # drop any live 1.1.0 bind mount before touching the jail config -- while one is
+    # mounted, deleting the jail directory deletes the host's real input nodes
+    grep " /var/palm/jail/[^ ]*/dev/input " /proc/mounts 2>/dev/null | cut -d' ' -f2 | while read -r M; do
+        umount "$M" 2>/dev/null
+    done
+
+    # restore the PDK jail config
+    if [ -f /etc/jail_pdk.conf.btshim-orig ]; then
+        mv -f /etc/jail_pdk.conf.btshim-orig /etc/jail_pdk.conf
+    elif [ -f /etc/jail_pdk.conf ]; then
+        # no backup: strip everything either 1.1.x version could have added
+        sed -i -e '/^# >>> btgamepad begin/,/^# <<< btgamepad end/d' \
+               -e '/^mkdir \/dev\/input$/d' \
+               -e '/^mount ro \/dev\/input$/d' /etc/jail_pdk.conf
+    fi
+fi
+rm -f "$IMGLIB"
+rmdir "$STATE" 2>/dev/null
+
+# restore the Bluetooth settings app (model + assistant) to its pre-install state
 BTROOT=/usr/palm/applications/com.palm.app.bluetoothtab/app
 BTMODEL="$BTROOT/models/Bluetooth.js"
 BTASSIST="$BTROOT/controllers/bluetooth-assistant.js"

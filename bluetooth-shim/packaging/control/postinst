@@ -16,6 +16,15 @@
 # is unchanged. On any other machine it deliberately leaves
 # /etc/jail_pdk.conf exactly as it found it.
 PID="org.webosarchive.btgamepad"
+cd / || exit 1
+
+# 0. Board guard (covers WOSQI / direct ipkg, which ignore the feed's gates).
+#    TouchPad family only; phones and anything unknown are refused before any edit.
+MACHINE=$(cat /etc/prefs/properties/machineName 2>/dev/null)
+case "$MACHINE" in
+    topaz|tenderloin|opal|shortloin) ;;
+    *) echo "btgamepad: unsupported machine '$MACHINE' -- refusing to install"; exit 1 ;;
+esac
 [ -z "$IPKG_OFFLINE_ROOT" ] && IPKG_OFFLINE_ROOT=/media/cryptofs/apps
 mount -o remount,rw / 2>/dev/null || true
 
@@ -27,8 +36,27 @@ done
 [ -n "$SRC" ] || { echo "ERROR: btgamepad payload not found"; exit 1; }
 
 # 1. the shim
-cp -f "$SRC/libpmbtgamepad.so" /usr/lib/libpmbtgamepad.so
-chmod 644 /usr/lib/libpmbtgamepad.so
+#
+#    1a. webOS CE images bake the shim in (lib + LD_PRELOAD job, no ipkg record).
+#        Keep the image's copy so prerm can put it back. It is the image's only if
+#        the live job preloads it AND no package backup says the job was stock
+#        before us (that would make the live lib a previous package's). Captured
+#        once; a later install never overwrites it.
+STATE=/var/palm/$PID
+IMGLIB=$STATE/libpmbtgamepad.so.image
+if [ -f /usr/lib/libpmbtgamepad.so ] && [ ! -f "$IMGLIB" ] && \
+   grep -q libpmbtgamepad /etc/event.d/bluetooth 2>/dev/null && \
+   { [ ! -f /etc/bluetooth.upstart.btshim-orig ] || grep -q libpmbtgamepad /etc/bluetooth.upstart.btshim-orig; }; then
+    mkdir -p "$STATE"
+    cp /usr/lib/libpmbtgamepad.so "$IMGLIB.tmp" && mv -f "$IMGLIB.tmp" "$IMGLIB" && \
+        echo "btgamepad: saved the image's built-in shim to $IMGLIB"
+fi
+#    1b. Install via temp + mv. The live lib is LD_PRELOADed into the running
+#        Bluetooth daemons (always on CE, and on any upgrade); cp over it would
+#        truncate a mapped file and SIGBUS them.
+cp -f "$SRC/libpmbtgamepad.so" /usr/lib/.libpmbtgamepad.so.new || { echo "btgamepad: ERROR: could not stage shim"; exit 1; }
+chmod 644 /usr/lib/.libpmbtgamepad.so.new
+mv -f /usr/lib/.libpmbtgamepad.so.new /usr/lib/libpmbtgamepad.so
 
 # 2. udev rule: make the gamepad node 0666 so unjailed apps can read it
 cp -f "$SRC/99-bt-gamepad.rules" /etc/udev/rules.d/99-bt-gamepad.rules
@@ -46,7 +74,6 @@ chmod 644 /etc/udev/rules.d/99-bt-gamepad.rules
 #    the jail, no mount is involved, and the host is never referenced.
 JPK=/etc/jail_pdk.conf
 JPKORIG=$JPK.btshim-orig
-MACHINE=$(cat /etc/prefs/properties/machineName 2>/dev/null)
 
 # 3a. Drop any live 1.1.0 bind mount, on every machine. This is pure hazard
 #     removal, not a config change: while one of these is mounted, an app

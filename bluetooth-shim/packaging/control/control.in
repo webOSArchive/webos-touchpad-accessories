@@ -2,7 +2,7 @@ Package: org.webosarchive.btgamepad
 Version: @VERSION@
 Architecture: armv7
 Maintainer: webOS Archive
-Description: Bluetooth game controller support for the @SHORTDEV@
+Description: @DESCRIPTION@
 Section: System
 Priority: optional
-Source: { "Type":"Application", "Feed":"WOSA Modernize", "Category":"Modernize", "LastUpdated":"@LASTUPDATED@", "Title":"@TITLE@", "FullDescription":"@FULLDESC@", "MinWebOSVersion":"3.0.0", "MaxWebOSVersion":"3.0.9", "DeviceCompatibility":@DEVICECOMPAT@, "PostInstallFlags":"RestartDevice", "PostUpdateFlags":"RestartDevice", "License":"GPL" }
+Source: { "Type":"Application", "Feed":"WOSA Modernize", "Category":"Modernize", "LastUpdated":"@LASTUPDATED@", "Title":"@TITLE@", "FullDescription":"@FULLDESC@", "DeviceCompatibility":@DEVICECOMPAT@, "PostInstallFlags":"RestartDevice", "PostUpdateFlags":"RestartDevice", "PostRemoveFlags":"RestartDevice", "License":"GPL", "Icon":"http://stacks.webosarchive.org/feeds/modernize/ipkgs/assets/icons/bt-gamepad.png" }
