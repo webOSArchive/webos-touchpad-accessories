@@ -21,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PID=org.webosarchive.btgamepad
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.3.0}"
 GO_ONLY=0
 for a in "$@"; do [ "$a" = "--go" ] && GO_ONLY=1; done
 ARCH=armv7
@@ -29,7 +29,7 @@ SHIM=../libpmbtgamepad.so
 STAMP="$(date +%s)"
 OUTDIR="../../ipks"          # project-root ipks/ folder
 
-FIX_NOTE="<br><br><b>1.2.0 (TouchPad Go):</b> fixes PDK ('Linux binary') games starting with sound but a black screen after 1.1.0 was installed. 1.1.0 exposed the gamepad to jailed games by bind-mounting the system input directory into the app jail; on the Go that breaks the display handover, and while mounted it also let a jail teardown delete the device's real input nodes. 1.2.0 creates the gamepad nodes inside the jail instead, so nothing outside the jail is touched. Upgrading repairs a device already affected."
+FIX_NOTE="<br><br><b>1.3.0:</b> DualShock 4 v2 (CUH-ZCT2) support. Fixes the d-pad and left stick doing nothing, the controller disconnecting after a few minutes (and input lagging or sticking until it did), and the controller not reconnecting without being re-paired. Original DualShock 4s are unaffected.<br><br><b>1.2.0 (TouchPad Go):</b> fixes PDK ('Linux binary') games starting with sound but a black screen after 1.1.0 was installed. 1.1.0 exposed the gamepad to jailed games by bind-mounting the system input directory into the app jail; on the Go that breaks the display handover, and while mounted it also let a jail teardown delete the device's real input nodes. 1.2.0 creates the gamepad nodes inside the jail instead, so nothing outside the jail is touched. Upgrading repairs a device already affected."
 
 if [ "$GO_ONLY" = 1 ]; then
     SHORTDEV="HP TouchPad Go"
