@@ -51,8 +51,8 @@ so the launcher offers no Delete button.
 The table above is about *capability*; this is the list of **specific devices we
 have actually run**. Everything else is expected-but-unverified.
 
-> **Bluetooth gamepads: the DualShock 4 is the only controller confirmed on
-> hardware.** The shim is descriptor-driven and *should* handle other classic
+> **Bluetooth gamepads: the DualShock 4 (v1 and v2) is the only controller
+> confirmed on hardware.** The shim is descriptor-driven and *should* handle other classic
 > BR/EDR HID pads, but none have been tested. Treat anything not in this table as
 > unverified, and please report results so we can grow it.
 
@@ -60,8 +60,8 @@ have actually run**. Everything else is expected-but-unverified.
 
 | Device | VID:PID | Status | Notes |
 |---|---|---|---|
-| Sony DualShock 4 | `054c:05c4` | ✅ **Confirmed** | Full end-to-end: pair from the "Other" category, auto-connect, all 14 buttons + both sticks + analog triggers + d-pad; plays Clone Keen |
-| Sony DualShock 4 (v2) | `054c:09cc` | ⚠️ Untested | Has a built-in descriptor entry, but not run on hardware |
+| Sony DualShock 4 | `054c:05c4` | ✅ **Confirmed** | Full end-to-end: pair from the "Other" category, auto-connect, all 14 buttons + both sticks + analog triggers + d-pad; plays Clone Keen. Re-verified with btgamepad 1.3.0 on webOS CE 3.2.0 |
+| Sony DualShock 4 (v2, CUH-ZCT2) | `054c:09cc` | ✅ **Confirmed** (btgamepad ≥ 1.3.0) | webOS CE 3.2.0: all buttons, both sticks, analog triggers, d-pad; reconnects with the PS button; plays Quake HD and Clone Keen. Streams ~260 reports/s, so the shim asks it for a 10 ms interval (lightbar turns dim blue). See [bluetooth-shim/docs/DS4-REPORT-RATE.md](bluetooth-shim/docs/DS4-REPORT-RATE.md) |
 | Other classic BR/EDR HID gamepads | — | ⚠️ Untested | Expected to work via descriptor recovery (fresh SDP descriptor, or the built-in table); unverified |
 | Bluetooth keyboard | — | ✅ Works | Via Palm's stock stack (not the shim) — the one BT-HID class Palm finished |
 | Any BLE controller (Xbox One/Series, 8BitDo in BLE mode, …) | — | ❌ Impossible | TouchPad radio is BT 2.1+EDR — no LE PHY, hardware limit |
