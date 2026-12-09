@@ -36,6 +36,7 @@
 #include "hid_parser.h"
 #include "uinput_dev.h"
 #include "wiimote.h"
+#include "ds4.h"
 #include "log.h"
 
 /* remote-device info block offsets (param_2 of OpenUInput) */
@@ -108,6 +109,7 @@ struct managed {
     int   is_wiimote;
     int   handle;
     struct hid_profile prof;
+    struct ds4_state ds4;
 };
 static struct managed g_tab[MAX_MANAGED];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -230,9 +232,57 @@ BUILTIN_DESC[] = {
     { 0x054c, 0x09cc, BUILTIN_DS4, (int)sizeof(BUILTIN_DS4), "DualShock 4 v2" },
 };
 
+/* SDP-wrapper strip.  The stack sometimes hands over the raw SDP
+ * HIDDescriptorList attribute (0x0206) instead of the report descriptor inside
+ * it:
+ *     36 01c2            DES, 16-bit length       (descriptor list)
+ *       36 01bf          DES, 16-bit length       (one descriptor)
+ *         08 22          uint8 0x22               (type = Report)
+ *         26 01ba <...>  string, 16-bit length    (the real descriptor)
+ * Fed to the HID parser as-is, that 11-byte header misparses -- 0xba reads as
+ * a 2-byte local item and swallows the following 05 01 (Usage Page: Generic
+ * Desktop) -- so the sticks and hat lose their usages and vanish while the
+ * buttons (which set their own page) survive.  The result still classifies as
+ * a gamepad, so the ladder used to accept it at step 1.  Seen on a DS4 v2
+ * (054c:09cc) on webOS CE 3.2.0, 2026-12-09.
+ *
+ * Returns the inner descriptor (and its length) only when the whole header
+ * checks out; a bare descriptor never starts with 0x35-0x37 (those are
+ * Physical Minimum items, never first), so clean input is left untouched. */
+static const uint8_t *sdp_unwrap(const uint8_t *d, int len, int *outlen)
+{
+    int i = 0, depth = 0;
+    uint32_t n;
+
+    while (i < len && d[i] >= 0x35 && d[i] <= 0x37) {          /* DES headers */
+        int lb = 1 << (d[i] - 0x35);                            /* 1, 2, 4 */
+        if (i + 1 + lb > len) return NULL;
+        i += 1 + lb;
+        if (++depth > 4) return NULL;
+    }
+    if (depth == 0) return NULL;
+    if (i + 2 > len || d[i] != 0x08 || d[i + 1] != 0x22) return NULL;
+    i += 2;
+    if (i >= len || d[i] < 0x25 || d[i] > 0x27) return NULL;   /* string header */
+    {
+        int lb = 1 << (d[i] - 0x25), k;
+        if (i + 1 + lb > len) return NULL;
+        for (n = 0, k = 1; k <= lb; k++) n = (n << 8) | d[i + k];
+        i += 1 + lb;
+    }
+    if (n == 0 || n > (uint32_t)(len - i)) return NULL;
+    *outlen = (int)n;
+    return d + i;
+}
+
 /* parse + require something we'd actually take over */
 static int try_parse(const uint8_t *desc, int len, struct hid_profile *prof)
 {
+    {
+        int ilen;
+        const uint8_t *inner = sdp_unwrap(desc, len, &ilen);
+        if (inner) { desc = inner; len = ilen; }
+    }
     if (len <= 0 || len > DEV_RDESC_MAX) return 0;
     if (hid_parse(desc, len, prof) != 0) return 0;
     return (prof->is_mouse || prof->is_gamepad) && prof->nfields > 0;
@@ -286,7 +336,7 @@ EXPORT void PmBtBsaifHidOpenUInput(void *dev, void *remdev)
     struct input_id id;
     const char *name;
     struct managed *m;
-    int fd;
+    int fd, is_ds4;
 
     desclen = U16(dev, DEV_RDESC_LEN);
     desc    = FIELD(dev, DEV_RDESC);
@@ -336,6 +386,19 @@ EXPORT void PmBtBsaifHidOpenUInput(void *dev, void *remdev)
         uint16_t vid = U16(remdev, REMDEV_VENDOR);
         uint16_t pid = U16(remdev, REMDEV_PRODUCT);
 
+        /* Strip an SDP attribute wrapper up front, so the cache below stores
+         * the bare descriptor (try_parse also strips, for old cache files). */
+        {
+            int ilen;
+            const uint8_t *inner = sdp_unwrap(desc, desclen, &ilen);
+            if (inner) {
+                shim_log("descriptor arrived SDP-wrapped (%u bytes) -> using inner %d bytes",
+                         desclen, ilen);
+                desc = inner;
+                desclen = (uint16_t)ilen;
+            }
+        }
+
         if (try_parse(desc, desclen, &prof)) {
             src = "device";
             cache_save(bd, desc, desclen);          /* good bytes -> remember */
@@ -383,6 +446,12 @@ EXPORT void PmBtBsaifHidOpenUInput(void *dev, void *remdev)
     id.version = U16(remdev, REMDEV_VERSION);
     name = (const char *)FIELD(remdev, REMDEV_NAME);
 
+    /* DS4: decode report 0x11 as well as 0x01, so the rate request (which
+     * switches the pad to 0x11) can be sent later without a new node. */
+    is_ds4 = prof.is_gamepad && ds4_match(id.vendor, id.product) &&
+             ds4_profile(&prof) == 0;
+    if (is_ds4) shim_log("ds4: using dual 0x01/0x11 profile (fields=%d)", prof.nfields);
+
     fd = uinput_create(&prof, name, &id);
     if (fd < 0) {
         shim_log("uinput_create failed -> delegating to stock (input will drop)");
@@ -394,7 +463,10 @@ EXPORT void PmBtBsaifHidOpenUInput(void *dev, void *remdev)
     m = find(dev);
     if (m) { uinput_destroy(m->fd); m->active = 0; }
     m = alloc_slot(dev);
-    if (m) { m->fd = fd; m->prof = prof; }
+    if (m) {
+        m->fd = fd; m->prof = prof;
+        if (is_ds4) ds4_init(&m->ds4, U8(dev, DEV_ID));
+    }
     pthread_mutex_unlock(&g_lock);
 
     if (!m) { shim_log("managed table full -> closing node"); uinput_destroy(fd); return; }
@@ -430,7 +502,10 @@ EXPORT void PmBtBsaifHidSendToInput(void *dev, void *msg)
     if (m) {
         if (rtype == REPORT_TYPE_INPUT && rptr && rlen) {
             if (m->is_wiimote) wiimote_decode(m->fd, rptr, rlen);
-            else               uinput_emit_report(m->fd, &m->prof, rptr, rlen);
+            else {
+                uinput_emit_report(m->fd, &m->prof, rptr, rlen);
+                ds4_on_report(&m->ds4);
+            }
         }
         return;                       /* managed: never fall through to stock */
     }

@@ -21,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PID=org.webosarchive.btgamepad
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.3.0}"
 GO_ONLY=0
 for a in "$@"; do [ "$a" = "--go" ] && GO_ONLY=1; done
 ARCH=armv7
@@ -29,21 +29,28 @@ SHIM=../libpmbtgamepad.so
 STAMP="$(date +%s)"
 OUTDIR="../../ipks"          # project-root ipks/ folder
 
-FIX_NOTE="<br><br><b>1.2.0 (TouchPad Go):</b> fixes PDK ('Linux binary') games starting with sound but a black screen after 1.1.0 was installed. 1.1.0 exposed the gamepad to jailed games by bind-mounting the system input directory into the app jail; on the Go that breaks the display handover, and while mounted it also let a jail teardown delete the device's real input nodes. 1.2.0 creates the gamepad nodes inside the jail instead, so nothing outside the jail is touched. Upgrading repairs a device already affected."
+FIX_NOTE="<br><br><b>1.3.0:</b> DualShock 4 v2 (CUH-ZCT2) support. Fixes the d-pad and left stick doing nothing, the controller disconnecting after a few minutes (and input lagging or sticking until it did), and the controller not reconnecting without being re-paired. Original DualShock 4s are unaffected.<br><br><b>1.2.0 (TouchPad Go):</b> fixes PDK ('Linux binary') games starting with sound but a black screen after 1.1.0 was installed. 1.1.0 exposed the gamepad to jailed games by bind-mounting the system input directory into the app jail; on the Go that breaks the display handover, and while mounted it also let a jail teardown delete the device's real input nodes. 1.2.0 creates the gamepad nodes inside the jail instead, so nothing outside the jail is touched. Upgrading repairs a device already affected."
 
 if [ "$GO_ONLY" = 1 ]; then
     SHORTDEV="HP TouchPad Go"
     TITLE="Bluetooth Gamepad Support (TouchPad Go)"
     DEVICECOMPAT='["Touchpad Go"]'
+    DESCRIPTION="Bluetooth game controller support for the ${SHORTDEV}"
     OUT="${PID}_${VERSION}_${ARCH}-go.ipk"
 else
     SHORTDEV="HP TouchPad"
-    TITLE="Bluetooth Gamepad Support"
-    DEVICECOMPAT='["TouchPad","Touchpad Go"]'
+    TITLE="Bluetooth Gamepad Support (webOS CE)"
+    DEVICECOMPAT='["TouchPad"]'
+    DESCRIPTION="Bluetooth game controller support for webOS CE on the HP TouchPad"
+    # 1.3.0 is the webOS CE build, as shipped to the feed. Version limits are
+    # deliberately NOT in the control file: Preware applies them to the
+    # installed list too. They belong in the feed index only.
+    FULLDESC_CE="Bluetooth game-controller support for webOS CE 3.1.0 and 3.2.0 on the HP TouchPad. It interposes the stock (unfinished) Bluetooth HID path, with no binary patching. A DualShock 4 (and other classic BR/EDR HID pads) pairs and appears to apps as a real gamepad: both sticks, analog triggers, d-pad and all buttons. Games read it as a standard Linux input device.<br><br><b>1.3.0:</b> adds support for the DualShock 4 v2 (CUH-ZCT2). Fixes the d-pad and left stick doing nothing, the controller disconnecting after a few minutes (with input lagging or sticking until it did), and the controller not reconnecting without being re-paired. This fix will be built into webOS CE 3.2.1.<br><br><b>Tested so far: DualShock 4 only.</b> Other classic BR/EDR HID controllers should work (the shim is descriptor-driven) but are unverified.<br><br>Pairing: open Bluetooth settings, tap Add device, and put the pad in pairing mode -- it appears under the <b>Other</b> category. Pair it and it connects automatically. Later, press the pad's connect button (PS on a DS4), or tap it in the device list, to reconnect.<br><br><b>No Bluetooth LE.</b> The radio is Bluetooth 2.1+EDR, so BLE-only controllers (Xbox One/Series and similar) cannot work -- this is a hardware limit.<br><br>Fully reversible: uninstalling puts back the gamepad support built into your webOS CE image (or stock Bluetooth if it had none). Reboot after installing or removing. Based on Herrie82's webos-bt-shim."
     OUT="${PID}_${VERSION}_${ARCH}.ipk"
 fi
 
 FULLDESC="Adds Bluetooth game-controller support to the ${SHORTDEV} by interposing the stock (unfinished) Bluetooth HID path -- no binary patching. A DualShock 4 (and other classic BR/EDR HID pads) pairs and appears to apps as a real gamepad: both sticks, analog triggers, d-pad and all buttons. Games read it as a standard Linux input device.<br><br><b>Tested so far: DualShock 4 only.</b> Other classic BR/EDR HID controllers should work (the shim is descriptor-driven) but are unverified.<br><br>Pairing: open Bluetooth settings, tap Add device, and put the pad in pairing mode -- it appears under the <b>Other</b> category. Pair it and it connects automatically. Later, press the pad's connect button (PS on a DS4), or tap it in the device list, to reconnect.<br><br><b>No Bluetooth LE.</b> The radio is Bluetooth 2.1+EDR, so BLE-only controllers (Xbox One/Series and similar) cannot work -- this is a hardware limit.${FIX_NOTE}<br><br>Fully reversible; uninstall restores stock Bluetooth. Based on Herrie82's webos-bt-shim."
+[ -n "${FULLDESC_CE:-}" ] && FULLDESC="$FULLDESC_CE"
 
 # --stanza-from <ipk>: regenerate a feed stanza from an ALREADY-BUILT ipk and
 # exit. Use this whenever the artifact that actually shipped was not produced by
@@ -105,6 +112,7 @@ esc() { printf '%s' "$1" | sed -e 's/[&|\\]/\\&/g'; }
 sed -e "s|@VERSION@|$(esc "$VERSION")|" \
     -e "s|@LASTUPDATED@|$(esc "$STAMP")|" \
     -e "s|@SHORTDEV@|$(esc "$SHORTDEV")|" \
+    -e "s|@DESCRIPTION@|$(esc "$DESCRIPTION")|" \
     -e "s|@TITLE@|$(esc "$TITLE")|" \
     -e "s|@DEVICECOMPAT@|$(esc "$DEVICECOMPAT")|" \
     -e "s|@FULLDESC@|$(esc "$FULLDESC")|" \
